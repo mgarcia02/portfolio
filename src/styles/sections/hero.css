@@ -42,6 +42,23 @@
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+/* The image shows 1.25 times the slot, measured on its shorter side like the 3D key. */
+.hero-slot {
+  container-type: size;
+}
+.key-poster {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 125cqmin;
+  max-width: none;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.3s;
+}
+.key-poster.out {
+  opacity: 0;
+}
 .hero-foot {
   display: flex;
   justify-content: space-between;

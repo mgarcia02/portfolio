@@ -236,6 +236,13 @@ export class KeyboardScene {
     gsap.to(this.intro, { spin: 1, duration: 2.2, ease: 'power3.out', delay: 0.45 })
   }
 
+  /** For when the signature key was already on screen as an image: it takes over at once. */
+  skipIntro(): void {
+    void this.drawRemainingLegends?.()
+    this.intro.scale = 1
+    this.intro.spin = 1
+  }
+
   pressKey(key: number, withFlash = false): void {
     const now = performance.now() / 1000
     this.keys[key].pressedAt = now
