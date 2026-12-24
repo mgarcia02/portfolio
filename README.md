@@ -35,7 +35,8 @@ src/
 │  ├─ timeline.ts     Traduce el scroll a una sección o a una transición entre dos
 │  ├─ layouts.ts      Pose de cada tecla en cada sección
 │  ├─ legends.ts      Grabados de las teclas, dibujados en canvas
-│  ├─ stage.ts        Luces, entorno, geometría y polvo
+│  ├─ keycap.ts      Modelo de la tecla: carcasa hueca, cara cóncava y vástago
+│  ├─ stage.ts        Luces, entorno y polvo
 │  └─ KeyboardScene.ts
 ├─ ui/                Loader, cursor, menú, paneles de stack y proyectos, etc.
 └─ styles/            Tokens, estilos base y una hoja por sección

@@ -1,23 +1,25 @@
 import * as THREE from 'three'
-import { hasFinePointer, prefersReducedMotion } from '../config/env'
+import { hasFinePointer, isSoftwareRendered, prefersReducedMotion } from '../config/env'
 import { KEYS, SIGNATURE_KEY, type Category } from '../content/keys'
 import { PROJECT_LEGENDS } from '../content/projects'
 import { pointer } from '../input/pointer'
 import { clamp, easeInOutCubic, lerp, smoothstep } from '../lib/math'
-import { nextTask } from '../lib/schedule'
+import { nextTask, wait } from '../lib/schedule'
 import { gsap } from '../motion/gsap'
 import { CAMERA, KEY_BODY_COLORS, RELPA_BODY_COLOR } from './constants'
+import { createHitGeometry, createKeyGeometry, createLegendGeometry } from './keycap'
 import { LAYOUTS, type Pose } from './layouts'
 import { LegendFactory } from './legends'
-import { createDust, createKeyGeometry, lightScene, linearColor } from './stage'
+import { createDust, lightScene, linearColor } from './stage'
 import { SECTION, isHolding, type ScrollState, type SectionIndex, type Timeline } from './timeline'
 
 /** Share of a transition over which keys start one after another. */
 const TRANSITION_STAGGER = 0.32
-const LEGEND_OFFSET = 0.313
 const LEGEND_SIZE = 0.68
 /** After a scroll jump the key may never turn its back: swap the legend anyway after this long. */
 const LEGEND_SWAP_TIMEOUT = 0.9
+/** Pause between the legends drawn after the page opens, to keep the entrance smooth. */
+const LEGEND_INTERVAL_MS = 60
 const PRESS_DURATION_MS = 320
 const PRESS_DOWN_MS = 70
 /** Average frame time above which the render resolution steps down. */
@@ -35,11 +37,13 @@ const PIXEL_RATIO_STEP = 0.25
 
 interface Key {
   group: THREE.Group
-  body: THREE.Mesh
+  /** Never drawn: a simple hull for finding the key under the pointer. */
+  hitArea: THREE.Mesh
   bodyMaterial: THREE.MeshStandardMaterial
-  legendMaterial: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
+  legendMaterial: THREE.MeshBasicMaterial
   stackLegend: THREE.Texture
-  messageLegend: THREE.Texture
+  /** Missing until the legends that are not needed at first have been drawn. */
+  messageLegend: THREE.Texture | null
   currentLegend: THREE.Texture
   pendingLegend: THREE.Texture | null
   pendingSince: number
@@ -75,6 +79,8 @@ export class KeyboardScene {
   private readonly dust: THREE.Points
   private readonly keys: Key[] = []
   private readonly projectLegends: THREE.Texture[] = []
+  /** Legends of the last sections, drawn once the page is open so they do not delay it. */
+  private drawRemainingLegends: (() => Promise<void>) | null = null
   private readonly signatureColor = linearColor(KEY_BODY_COLORS.accent)
   private readonly relpaColor = linearColor(RELPA_BODY_COLOR)
   private readonly intro = { scale: prefersReducedMotion ? 1 : 0, spin: prefersReducedMotion ? 1 : 0 }
@@ -102,6 +108,11 @@ export class KeyboardScene {
       alpha: true,
       powerPreference: 'high-performance',
     })
+    // Without a graphics card, high resolutions are out of reach: do not even try them.
+    if (isSoftwareRendered(this.renderer.getContext())) {
+      this.pixelRatioCeiling = Math.min(this.pixelRatioCeiling, MIN_PIXEL_RATIO)
+      this.pixelRatio = this.pixelRatioCeiling
+    }
     this.renderer.setPixelRatio(this.pixelRatio)
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -133,15 +144,9 @@ export class KeyboardScene {
       return texture
     }
 
-    for (const legend of PROJECT_LEGENDS) {
-      const texture =
-        legend.kind === 'relpa' ? legends.logo(relpaLogo) : legends.project(legend, KEYS[SIGNATURE_KEY])
-      this.projectLegends.push(upload(texture))
-      await nextTask()
-    }
-
     const bodyGeometry = createKeyGeometry()
-    const legendGeometry = new THREE.PlaneGeometry(LEGEND_SIZE, LEGEND_SIZE)
+    const legendGeometry = createLegendGeometry(LEGEND_SIZE)
+    const hitGeometry = createHitGeometry()
     for (const [index, definition] of KEYS.entries()) {
       const stackLegend = upload(
         index === SIGNATURE_KEY ? legends.signature(definition) : legends.skill(definition),
@@ -154,38 +159,38 @@ export class KeyboardScene {
         roughness: isSignature ? 0.5 : 0.52,
         toneMapped: !isSignature,
         metalness: 0,
+        vertexColors: true,
         envMapIntensity: isSignature ? 0.45 : 0.95,
         emissive: linearColor('#9ccbff'),
         emissiveIntensity: 0,
       })
       if (bodyMaterial instanceof THREE.MeshPhysicalMaterial) bodyMaterial.reflectivity = 0.15
-      const decal = {
+      // Printed flat, unlit: reflections in the dish would wash the text out, and the Relpa monogram
+      // has to match the logo in the page exactly.
+      const legendMaterial = new THREE.MeshBasicMaterial({
         map: stackLegend,
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
-      }
-      // The signature key's legends are printed flat, unlit, so the Relpa monogram matches the logo
-      // in the page exactly; the rest are lit like laser engraving.
-      const legendMaterial = isSignature
-        ? new THREE.MeshBasicMaterial({ ...decal, toneMapped: false })
-        : new THREE.MeshStandardMaterial({ ...decal, roughness: 0.3, metalness: 0, envMapIntensity: 0.6 })
+        toneMapped: false,
+      })
       const body = new THREE.Mesh(bodyGeometry, bodyMaterial)
-      body.userData.key = index
+      const hitArea = new THREE.Mesh(hitGeometry)
+      hitArea.visible = false
+      hitArea.userData.key = index
       const legend = new THREE.Mesh(legendGeometry, legendMaterial)
-      legend.position.z = LEGEND_OFFSET
       const group = new THREE.Group()
-      group.add(body, legend)
+      group.add(body, legend, hitArea)
       this.world.add(group)
 
       this.keys.push({
         group,
-        body,
+        hitArea,
         bodyMaterial,
         legendMaterial,
         stackLegend,
-        messageLegend: upload(legends.letter(definition)),
+        messageLegend: null,
         currentLegend: stackLegend,
         pendingLegend: null,
         pendingSince: 0,
@@ -199,6 +204,19 @@ export class KeyboardScene {
 
     this.renderer.compile(this.scene, this.camera)
     await nextTask()
+
+    this.drawRemainingLegends = async () => {
+      for (const legend of PROJECT_LEGENDS) {
+        await wait(LEGEND_INTERVAL_MS)
+        const texture =
+          legend.kind === 'relpa' ? legends.logo(relpaLogo) : legends.project(legend, KEYS[SIGNATURE_KEY])
+        this.projectLegends.push(upload(texture))
+      }
+      for (const [index, definition] of KEYS.entries()) {
+        await wait(LEGEND_INTERVAL_MS)
+        this.keys[index].messageLegend = upload(legends.letter(definition))
+      }
+    }
   }
 
   resize(): { width: number; height: number } {
@@ -212,6 +230,7 @@ export class KeyboardScene {
 
   /** Signature key entrance: spins in and overshoots its size. */
   playIntro(): void {
+    void this.drawRemainingLegends?.()
     if (prefersReducedMotion) return
     gsap.to(this.intro, { scale: 1, duration: 1.6, ease: 'back.out(1.8)', delay: 0.45 })
     gsap.to(this.intro, { spin: 1, duration: 2.2, ease: 'power3.out', delay: 0.45 })
@@ -227,7 +246,7 @@ export class KeyboardScene {
   pick(ndcX: number, ndcY: number): number {
     this.tmpNdc.set(ndcX, ndcY)
     this.raycaster.setFromCamera(this.tmpNdc, this.camera)
-    const targets = this.keys.filter((key) => key.group.scale.x > 0.08).map((key) => key.body)
+    const targets = this.keys.filter((key) => key.group.scale.x > 0.08).map((key) => key.hitArea)
     const hit = this.raycaster.intersectObjects(targets, false)[0]
     return hit ? (hit.object.userData.key as number) : -1
   }
@@ -368,8 +387,10 @@ export class KeyboardScene {
 
   private legendFor(key: Key, index: number, section: SectionIndex, activeProject: number): THREE.Texture {
     if (section <= SECTION.stack) return key.stackLegend
-    if (index === SIGNATURE_KEY && section === SECTION.projects) return this.projectLegends[activeProject]
-    return key.messageLegend
+    if (index === SIGNATURE_KEY && section === SECTION.projects) {
+      return this.projectLegends[activeProject] ?? key.currentLegend
+    }
+    return key.messageLegend ?? key.currentLegend
   }
 
   /** Swaps a legend only when nobody can see it happen: the key is facing away or tiny. */

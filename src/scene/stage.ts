@@ -53,45 +53,6 @@ export function lightScene(scene: THREE.Scene, renderer: THREE.WebGLRenderer): T
   return flash
 }
 
-/** Tapered keycap: an extruded rounded square, narrower at the top than at the base. */
-export function createKeyGeometry(): THREE.BufferGeometry {
-  const half = 0.42
-  const radius = 0.17
-  const shape = new THREE.Shape()
-  shape.moveTo(-half + radius, -half)
-  shape.lineTo(half - radius, -half)
-  shape.quadraticCurveTo(half, -half, half, -half + radius)
-  shape.lineTo(half, half - radius)
-  shape.quadraticCurveTo(half, half, half - radius, half)
-  shape.lineTo(-half + radius, half)
-  shape.quadraticCurveTo(-half, half, -half, half - radius)
-  shape.lineTo(-half, -half + radius)
-  shape.quadraticCurveTo(-half, -half, -half + radius, -half)
-
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.42,
-    bevelEnabled: true,
-    bevelThickness: 0.1,
-    bevelSize: 0.08,
-    bevelSegments: 6,
-    curveSegments: 12,
-  })
-  geometry.translate(0, 0, -0.21)
-
-  const taper = 0.17
-  const minZ = -0.31
-  const height = 0.62
-  const positions = geometry.attributes.position
-  for (let index = 0; index < positions.count; index++) {
-    const scale = 1 - taper * Math.min(1, Math.max(0, (positions.getZ(index) - minZ) / height))
-    positions.setX(index, positions.getX(index) * scale)
-    positions.setY(index, positions.getY(index) * scale)
-  }
-  positions.needsUpdate = true
-  geometry.computeBoundingSphere()
-  return geometry
-}
-
 /** Dust motes spread over a tall column, so scrolling can drift them upward for parallax. */
 export function createDust(): THREE.Points {
   const count = isCompactViewport() ? 380 : 700

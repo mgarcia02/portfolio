@@ -22,12 +22,9 @@ function fitFont(
   size: number,
   maxWidth: number,
 ): void {
-  let current = size
-  setFont(context, weight, current)
-  while (context.measureText(text).width > maxWidth && current > 24) {
-    current -= 4
-    setFont(context, weight, current)
-  }
+  setFont(context, weight, size)
+  const { width } = context.measureText(text)
+  if (width > maxWidth) setFont(context, weight, Math.max(24, Math.floor((size * maxWidth) / width)))
 }
 
 /** Draws key legends onto canvases and uploads them as textures. */
