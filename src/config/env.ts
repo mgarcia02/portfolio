@@ -13,5 +13,12 @@ export function supportsWebGL(): boolean {
   }
 }
 
+/** True when WebGL runs on the processor because there is no usable graphics card. */
+export function isSoftwareRendered(context: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const name = info ? String(context.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
+  return /swiftshader|llvmpipe|software|basic render/i.test(name)
+}
+
 /** Landscape phones and the like: pinned sections need more height than this to fit their content. */
 export const isTooShortToPin = (): boolean => window.innerHeight < 600

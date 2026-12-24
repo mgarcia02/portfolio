@@ -10,6 +10,10 @@
   pointer-events: none;
   display: block;
 }
+/* Presenting the canvas while its shaders compile would freeze the page, and the loader covers it. */
+.js:not(.scene-live) #scene {
+  visibility: hidden;
+}
 .grain {
   position: fixed;
   inset: -50%;

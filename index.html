@@ -28,6 +28,9 @@
     <title>Mario García · Full Stack Developer</title>
     <script>
       document.documentElement.classList.add('js')
+      // Same limit as isTooShortToPin(). Set before the first paint so the layout never jumps;
+      // main.ts removes it if WebGL is missing.
+      if (window.innerHeight >= 600) document.documentElement.classList.add('pinned')
     </script>
     <link
       rel="preload"

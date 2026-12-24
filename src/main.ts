@@ -2,6 +2,7 @@ import relpaMonogramUrl from './assets/relpa-monogram.svg'
 import { isTooShortToPin, prefersReducedMotion, supportsWebGL } from './config/env'
 import { initPointer, UI_SELECTOR } from './input/pointer'
 import { $, closest } from './lib/dom'
+import { nextTask } from './lib/schedule'
 import { ScrollTrigger } from './motion/gsap'
 import { initSmoothScroll, startSmoothScroll } from './motion/smoothScroll'
 import { initTextReveal } from './motion/textReveal'
@@ -28,6 +29,7 @@ const CONTACT_SETTLED = 0.985
 const root = document.documentElement
 const timeline = new Timeline()
 let scene: KeyboardScene | null = null
+let ui: Awaited<ReturnType<typeof setUpUi>> | null = null
 let isReady = false
 /** The scene stays idle while the loader covers it. */
 let isSceneLive = false
@@ -40,27 +42,47 @@ root.classList.toggle('pinned', has3D)
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
 window.scrollTo(0, 0)
 
-initGrain()
-initPointer()
-initSmoothScroll()
-initMenu()
-initMagneticButtons()
-initCopyEmail()
+runLoader(
+  () => isReady,
+  () => {
+    isSceneLive = true
+    root.classList.add('scene-live')
+    startSmoothScroll()
+    ScrollTrigger.refresh()
+    ui?.playHeroEntrance?.()
+    scene?.playIntro()
+  },
+)
 
-const playHeroEntrance = prefersReducedMotion ? null : initTextReveal()
-const hud = new ScrollHud()
-const marquee = new Marquee()
-const cursor = new Cursor()
-const projectsPanel = new ProjectsPanel()
-const stackPanel = new StackPanel(timeline, (key) => scene?.pressKey(key))
-const contactTyping = new ContactTyping((key, withFlash) => scene?.pressKey(key, withFlash))
+/** The loader is already on screen: set everything up in small steps, so the page never freezes. */
+async function setUpUi() {
+  await nextTask()
+  initGrain()
+  initPointer()
+  initSmoothScroll()
+  initMenu()
+  initMagneticButtons()
+  initCopyEmail()
+  await nextTask()
+  const playHeroEntrance = prefersReducedMotion ? null : initTextReveal()
+  await nextTask()
+  return {
+    playHeroEntrance,
+    hud: new ScrollHud(),
+    marquee: new Marquee(),
+    cursor: new Cursor(),
+    projectsPanel: new ProjectsPanel(),
+    stackPanel: new StackPanel(timeline, (key) => scene?.pressKey(key)),
+    contactTyping: new ContactTyping((key, withFlash) => scene?.pressKey(key, withFlash)),
+  }
+}
 
 const isAtContact = (state: ScrollState): boolean =>
   isHolding(state, SECTION.contact) ||
   (state.kind === 'transition' && state.to === SECTION.contact && state.progress > CONTACT_SETTLED)
 
 function measure(): void {
-  hud.measure()
+  ui?.hud.measure()
   if (!scene) return
   const { width, height } = scene.resize()
   timeline.measure(width, height)
@@ -72,6 +94,8 @@ function frame(now: number): void {
   const time = now / 1000
   const dt = Math.min(0.05, time - lastTime || 0.016)
   lastTime = time
+  if (!ui) return
+  const { hud, marquee, cursor, projectsPanel, stackPanel, contactTyping } = ui
   const scrollY = window.scrollY
 
   hud.update(scrollY)
@@ -101,7 +125,7 @@ addEventListener('click', (event) => {
   const key = scene.pick(ndcX, ndcY)
   if (key < 0) return
   scene.pressKey(key, true)
-  stackPanel.registerTap(key, performance.now() / 1000)
+  ui?.stackPanel.registerTap(key, performance.now() / 1000)
 })
 
 const withTimeout = (task: Promise<unknown>, ms: number): Promise<unknown> =>
@@ -125,6 +149,7 @@ async function loadSceneAssets(): Promise<HTMLImageElement> {
 }
 
 async function boot(): Promise<void> {
+  ui = await setUpUi()
   const logo = await loadSceneAssets()
   if (has3D) {
     try {
@@ -150,14 +175,4 @@ async function boot(): Promise<void> {
   requestAnimationFrame(frame)
 }
 
-runLoader(
-  () => isReady,
-  () => {
-    isSceneLive = true
-    startSmoothScroll()
-    ScrollTrigger.refresh()
-    playHeroEntrance?.()
-    scene?.playIntro()
-  },
-)
 void boot()
