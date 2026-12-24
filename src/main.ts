@@ -1,5 +1,6 @@
 import relpaMonogramUrl from './assets/relpa-monogram.svg'
-import { isTooShortToPin, prefersReducedMotion, supportsWebGL } from './config/env'
+import { isTooShortToPin, prefersReducedMotion, detectWebGL } from './config/env'
+import { firstInteraction } from './input/firstInteraction'
 import { initPointer, UI_SELECTOR } from './input/pointer'
 import { $, closest } from './lib/dom'
 import { nextTask } from './lib/schedule'
@@ -12,6 +13,7 @@ import { ContactTyping } from './ui/contactTyping'
 import { initCopyEmail } from './ui/copyEmail'
 import { Cursor } from './ui/cursor'
 import { initGrain } from './ui/grain'
+import { KeyPoster } from './ui/keyPoster'
 import { runLoader } from './ui/loader'
 import { initMagneticButtons } from './ui/magnetic'
 import { Marquee } from './ui/marquee'
@@ -36,7 +38,10 @@ let isSceneLive = false
 
 // Pinned layouts need the 3D scene and enough height: otherwise the page stays a plain document.
 const wasTooShort = isTooShortToPin()
-const has3D = supportsWebGL() && !wasTooShort
+const webGL = detectWebGL()
+const has3D = webGL !== 'none' && !wasTooShort
+/** Without a graphics card the scene is slow to start, so a still image stands in until it is needed. */
+const poster = has3D && webGL === 'software' ? new KeyPoster() : null
 root.classList.toggle('pinned', has3D)
 
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
@@ -45,14 +50,19 @@ window.scrollTo(0, 0)
 runLoader(
   () => isReady,
   () => {
-    isSceneLive = true
-    root.classList.add('scene-live')
+    if (scene) showScene()
     startSmoothScroll()
     ScrollTrigger.refresh()
     ui?.playHeroEntrance?.()
     scene?.playIntro()
+    if (poster) void firstInteraction().then(replacePoster)
   },
 )
+
+function showScene(): void {
+  isSceneLive = true
+  root.classList.add('scene-live')
+}
 
 /** The loader is already on screen: set everything up in small steps, so the page never freezes. */
 async function setUpUi() {
@@ -148,25 +158,39 @@ async function loadSceneAssets(): Promise<HTMLImageElement> {
   return logo
 }
 
+async function createScene(logo: HTMLImageElement): Promise<void> {
+  try {
+    const { KeyboardScene } = await import('./scene/KeyboardScene')
+    scene = await KeyboardScene.create($<HTMLCanvasElement>('#scene'), timeline, logo)
+  } catch (error) {
+    console.error(error)
+    root.classList.remove('pinned')
+  }
+}
+
+async function replacePoster(): Promise<void> {
+  await createScene(await loadSceneAssets())
+  // Also measures the slots; if the scene failed, it adapts the page to the plain layout.
+  ScrollTrigger.refresh()
+  if (!scene) return
+  scene.skipIntro()
+  showScene()
+  // The scene is drawn on the next frame and visible on the one after.
+  requestAnimationFrame(() => requestAnimationFrame(() => poster?.hide()))
+}
+
 async function boot(): Promise<void> {
   ui = await setUpUi()
   const logo = await loadSceneAssets()
-  if (has3D) {
-    try {
-      const { KeyboardScene } = await import('./scene/KeyboardScene')
-      scene = await KeyboardScene.create($<HTMLCanvasElement>('#scene'), timeline, logo)
-    } catch (error) {
-      console.error(error)
-      root.classList.remove('pinned')
-    }
-  }
+  if (poster) await withTimeout(poster.show(), LOGO_TIMEOUT_MS)
+  else if (has3D) await createScene(logo)
   measure()
 
   ScrollTrigger.addEventListener('refresh', measure)
   let resizeTimer = 0
   addEventListener('resize', () => {
     // Rotating a phone can cross the limit, and the page cannot switch layout mode live.
-    if (supportsWebGL() && isTooShortToPin() !== wasTooShort) location.reload()
+    if (webGL !== 'none' && isTooShortToPin() !== wasTooShort) location.reload()
     window.clearTimeout(resizeTimer)
     resizeTimer = window.setTimeout(() => ScrollTrigger.refresh(), RESIZE_DEBOUNCE_MS)
   })

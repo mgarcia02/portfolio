@@ -10,7 +10,8 @@ El protagonista es una tecla. Empieza sola delante de mi nombre, gira mientras c
 doce para mostrar mi stack, vuelve a ser una y da una vuelta completa por cada proyecto, y al final las doce se
 reordenan para escribir un mensaje en la sección de contacto.
 
-Toda la geometría y las texturas se generan por código: no hay modelos 3D ni imágenes de las teclas.
+Toda la geometría y las texturas se generan por código: no hay modelos 3D. La única imagen es una captura de la
+tecla (`key-poster.webp`) que ocupa su sitio en equipos sin tarjeta gráfica hasta la primera interacción.
 
 ## Tecnologías
 
